@@ -16,7 +16,6 @@ const protect = async (req, res, next) => {
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    // Both login and registration create tokens with { id: user._id }
     const user = await User.findById(decoded.id).select("-password");
 
     if (!user) {
@@ -36,6 +35,33 @@ const protect = async (req, res, next) => {
   }
 };
 
+// Allows public routes to work with or without a valid token.
+const optionalProtect = async (req, res, next) => {
+  try {
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      req.user = null;
+      return next();
+    }
+
+    const token = authHeader.split(" ")[1];
+
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+    const user = await User.findById(decoded.id).select("-password");
+
+    req.user = user || null;
+
+    return next();
+  } catch (error) {
+    // Public content remains accessible even if an optional token
+    // is expired or invalid.
+    req.user = null;
+    return next();
+  }
+};
+
 const adminOnly = (req, res, next) => {
   if (req.user && req.user.role === "admin") {
     return next();
@@ -46,4 +72,8 @@ const adminOnly = (req, res, next) => {
   });
 };
 
-module.exports = { protect, adminOnly };
+module.exports = {
+  protect,
+  optionalProtect,
+  adminOnly,
+};

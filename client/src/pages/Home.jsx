@@ -1,6 +1,6 @@
 
 import { useAuth } from "../context/AuthContext";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 
 import {
@@ -43,7 +43,6 @@ export default function Home() {
   const [categoryError, setCategoryError] = useState("");
 
   const [search, setSearch] = useState("");
-
   const [currentPage, setCurrentPage] = useState(0);
   const [categoryPage, setCategoryPage] = useState(0);
 
@@ -56,7 +55,6 @@ export default function Home() {
 
   const { user } = useAuth();
 
-  // Get selected category from URL
   const urlCategory = searchParams.get("category") || "";
 
   const selectedCategory = categories.find(
@@ -66,19 +64,7 @@ export default function Home() {
 
   const category = selectedCategory?.name || "All";
 
-  // Category pagination
-  const categoryStartIndex = categoryPage * CATEGORIES_PER_PAGE;
-
-  const displayedCategories = categories.slice(
-    categoryStartIndex,
-    categoryStartIndex + CATEGORIES_PER_PAGE
-  );
-
-  const totalCategoryPages = Math.ceil(
-    categories.length / CATEGORIES_PER_PAGE
-  );
-
-  // Fetch categories
+  // Fetch categories once when the page loads.
   useEffect(() => {
     let isMounted = true;
 
@@ -97,7 +83,7 @@ export default function Home() {
         const formattedCategories = categoryList
           .filter(
             (item) =>
-              typeof item.name === "string" &&
+              typeof item?.name === "string" &&
               item.name.trim() !== "" &&
               item.name.trim().toLowerCase() !== "all"
           )
@@ -120,25 +106,12 @@ export default function Home() {
         );
 
         if (isMounted) {
-          const updatedCategories = [
+          setCategories([
             { name: "All", icon: Compass },
             ...uniqueCategories,
-          ];
+          ]);
 
-          setCategories(updatedCategories);
           setCategoryError("");
-
-          setCategoryPage((prev) =>
-            Math.min(
-              prev,
-              Math.max(
-                0,
-                Math.ceil(
-                  updatedCategories.length / CATEGORIES_PER_PAGE
-                ) - 1
-              )
-            )
-          );
         }
       } catch (err) {
         console.error(
@@ -158,15 +131,12 @@ export default function Home() {
 
     fetchCategories();
 
-    const interval = setInterval(fetchCategories, 10000);
-
     return () => {
       isMounted = false;
-      clearInterval(interval);
     };
   }, []);
 
-  // Handle category selection and scroll to Travel Stories
+  // Select a category and update the URL.
   const handleCategoryChange = (name) => {
     const params = new URLSearchParams(searchParams);
 
@@ -179,7 +149,7 @@ export default function Home() {
     setSearchParams(params);
     setCurrentPage(0);
 
-    setTimeout(() => {
+    window.setTimeout(() => {
       document.getElementById("blogs")?.scrollIntoView({
         behavior: "smooth",
         block: "start",
@@ -187,7 +157,7 @@ export default function Home() {
     }, 100);
   };
 
-  // Fetch posts based on search and selected category
+  // Fetch approved posts when search or category changes.
   useEffect(() => {
     if (!categoriesLoaded) return;
 
@@ -210,11 +180,15 @@ export default function Home() {
 
         const { data } = await api.get("/posts", { params });
 
-        if (isMounted) {
-          const postList = Array.isArray(data)
-            ? data
-            : data?.posts || [];
+        const postList = Array.isArray(data)
+          ? data
+          : data?.posts || [];
 
+        if (!Array.isArray(postList)) {
+          throw new Error("Invalid posts response");
+        }
+
+        if (isMounted) {
           setPosts(postList);
           setCurrentPage(0);
         }
@@ -236,62 +210,70 @@ export default function Home() {
       }
     };
 
-    const timer = setTimeout(fetchPosts, 300);
+    const timer = window.setTimeout(fetchPosts, 300);
 
     return () => {
       isMounted = false;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
     };
   }, [search, category, categoriesLoaded, retryCount]);
 
-  // Blog pagination
-  const startIndex = currentPage * POSTS_PER_PAGE;
-
-  const displayedPosts = posts.slice(
-    startIndex,
-    startIndex + POSTS_PER_PAGE
+  // Category pagination.
+  const totalCategoryPages = Math.ceil(
+    categories.length / CATEGORIES_PER_PAGE
   );
 
+  const displayedCategories = useMemo(() => {
+    const startIndex = categoryPage * CATEGORIES_PER_PAGE;
+
+    return categories.slice(
+      startIndex,
+      startIndex + CATEGORIES_PER_PAGE
+    );
+  }, [categories, categoryPage]);
+
+  // Blog pagination.
   const totalPages = Math.ceil(posts.length / POSTS_PER_PAGE);
+
+  const displayedPosts = useMemo(() => {
+    const startIndex = currentPage * POSTS_PER_PAGE;
+
+    return posts.slice(startIndex, startIndex + POSTS_PER_PAGE);
+  }, [posts, currentPage]);
 
   const hasPreviousPage = currentPage > 0;
   const hasNextPage = currentPage < totalPages - 1;
 
-  // Previous categories
   const handlePreviousCategory = () => {
     setCategoryPage((prev) => Math.max(prev - 1, 0));
   };
 
-  // Next categories
   const handleNextCategory = () => {
     setCategoryPage((prev) =>
       Math.min(prev + 1, totalCategoryPages - 1)
     );
   };
 
-  // Previous blogs
-  const handlePreviousPage = () => {
-    setCurrentPage((prev) => Math.max(prev - 1, 0));
-
+  const scrollToBlogs = () => {
     document.getElementById("blogs")?.scrollIntoView({
       behavior: "smooth",
       block: "start",
     });
   };
 
-  // Next blogs
+  const handlePreviousPage = () => {
+    setCurrentPage((prev) => Math.max(prev - 1, 0));
+    scrollToBlogs();
+  };
+
   const handleNextPage = () => {
     setCurrentPage((prev) =>
       Math.min(prev + 1, totalPages - 1)
     );
-
-    document.getElementById("blogs")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
+    scrollToBlogs();
   };
 
-  // Share your story
+  // Navigate to the correct page based on the logged-in user's role.
   const handleAddYours = () => {
     if (!user) {
       navigate("/login");
@@ -306,8 +288,14 @@ export default function Home() {
     window.scrollTo({
       top: 0,
       left: 0,
-      behavior: "instant",
+      behavior: "auto",
     });
+  };
+
+  const handleClearFilters = () => {
+    setSearch("");
+    setSearchParams({});
+    setCurrentPage(0);
   };
 
   return (
@@ -363,14 +351,13 @@ export default function Home() {
                       : "text-green-700 transition-transform group-hover:scale-110"
                   }
                 />
-
                 {name}
               </button>
             );
           })}
         </div>
 
-        {/* Category Arrow Navigation */}
+        {/* Category Navigation */}
         {totalCategoryPages > 1 && (
           <div className="flex items-center justify-center gap-5 mt-7">
             <button
@@ -378,7 +365,7 @@ export default function Home() {
               onClick={handlePreviousCategory}
               disabled={categoryPage === 0}
               aria-label="Previous categories"
-              className="w-11 h-11 flex items-center justify-center rounded-full border border-green-700 text-green-700 hover:bg-green-700 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-green-700 transition-all duration-300"
+              className="w-11 h-11 flex items-center justify-center rounded-full border border-green-700 text-green-700 hover:bg-green-700 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-all"
             >
               <ChevronLeft size={22} />
             </button>
@@ -392,7 +379,7 @@ export default function Home() {
               onClick={handleNextCategory}
               disabled={categoryPage >= totalCategoryPages - 1}
               aria-label="Next categories"
-              className="w-11 h-11 flex items-center justify-center rounded-full border border-green-700 text-green-700 hover:bg-green-700 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-green-700 transition-all duration-300"
+              className="w-11 h-11 flex items-center justify-center rounded-full border border-green-700 text-green-700 hover:bg-green-700 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-all"
             >
               <ChevronRight size={22} />
             </button>
@@ -411,7 +398,6 @@ export default function Home() {
         id="blogs"
         className="container-custom pb-20 md:pb-28 scroll-mt-24"
       >
-        {/* Section Heading */}
         <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-7 mb-10">
           <div>
             <span className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-[0.2em] text-green-700">
@@ -438,7 +424,7 @@ export default function Home() {
             />
 
             <input
-              type="text"
+              type="search"
               placeholder="Search destinations or stories..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -496,10 +482,7 @@ export default function Home() {
             {(category !== "All" || search.trim()) && (
               <button
                 type="button"
-                onClick={() => {
-                  setSearch("");
-                  handleCategoryChange("All");
-                }}
+                onClick={handleClearFilters}
                 className="mt-6 inline-flex items-center gap-2 bg-green-700 text-white px-6 py-3 rounded-full font-semibold hover:bg-green-800 transition"
               >
                 Clear Filters
@@ -517,7 +500,7 @@ export default function Home() {
               ))}
             </div>
 
-            {/* Blog Arrow Navigation */}
+            {/* Blog Navigation */}
             {totalPages > 1 && (
               <div className="flex items-center justify-center gap-5 mt-12">
                 <button
@@ -525,7 +508,7 @@ export default function Home() {
                   onClick={handlePreviousPage}
                   disabled={!hasPreviousPage}
                   aria-label="Previous blogs"
-                  className="w-12 h-12 flex items-center justify-center rounded-full border border-green-700 text-green-700 hover:bg-green-700 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-green-700 transition-all duration-300"
+                  className="w-12 h-12 flex items-center justify-center rounded-full border border-green-700 text-green-700 hover:bg-green-700 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                 >
                   <ChevronLeft size={24} />
                 </button>
@@ -539,7 +522,7 @@ export default function Home() {
                   onClick={handleNextPage}
                   disabled={!hasNextPage}
                   aria-label="Next blogs"
-                  className="w-12 h-12 flex items-center justify-center rounded-full border border-green-700 text-green-700 hover:bg-green-700 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-green-700 transition-all duration-300"
+                  className="w-12 h-12 flex items-center justify-center rounded-full border border-green-700 text-green-700 hover:bg-green-700 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                 >
                   <ChevronRight size={24} />
                 </button>

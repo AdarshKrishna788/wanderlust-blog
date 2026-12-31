@@ -2,7 +2,6 @@
 const express = require("express");
 const router = express.Router();
 
-// Import post controller functions.
 const {
   getPosts,
   getPostBySlug,
@@ -14,91 +13,78 @@ const {
   getAllPostsForAdmin,
   approvePost,
   rejectPost,
+  likePost,
+  unlikePost,
+  getComments,
+  addComment,
+  deleteComment,
 } = require("../controllers/postController");
 
-// Import authentication middleware.
 const {
   protect,
+  optionalProtect,
   adminOnly,
 } = require("../middleware/authMiddleware");
-
 
 // ========================================
 // PUBLIC ROUTES
 // ========================================
 
-// Get all approved blogs.
-// Supports search and category filtering.
-router.get("/", getPosts);
-
+// Public access, but reads JWT when available.
+// This allows the controller to calculate isLiked.
+router.get("/", optionalProtect, getPosts);
 
 // ========================================
 // USER ROUTES
 // ========================================
 
-// Get all blogs created by the logged-in user.
 router.get("/my-posts", protect, getMyPosts);
 
-// Create a new blog.
 router.post("/", protect, createPost);
-
 
 // ========================================
 // ADMIN ROUTES
 // ========================================
 
-// Get all pending blogs.
-router.get(
-  "/admin/pending",
-  protect,
-  adminOnly,
-  getPendingPosts
-);
+router.get("/admin/pending", protect, adminOnly, getPendingPosts);
 
-// Get all blogs, including pending and rejected.
-router.get(
-  "/admin/all",
-  protect,
-  adminOnly,
-  getAllPostsForAdmin
-);
-
-// Approve a blog.
-router.put(
-  "/:id/approve",
-  protect,
-  adminOnly,
-  approvePost
-);
-
-// Reject a blog.
-router.put(
-  "/:id/reject",
-  protect,
-  adminOnly,
-  rejectPost
-);
-
+router.get("/admin/all", protect, adminOnly, getAllPostsForAdmin);
 
 // ========================================
-// UPDATE AND DELETE ROUTES
+// LIKE ROUTES
 // ========================================
 
-// Update an existing blog.
+router.post("/:id/like", protect, likePost);
+
+router.delete("/:id/like", protect, unlikePost);
+
+// ========================================
+// COMMENT ROUTES
+// ========================================
+
+router.get("/:id/comments", getComments);
+
+router.post("/:id/comments", protect, addComment);
+
+router.delete("/:id/comments/:commentId", protect, deleteComment);
+
+// ========================================
+// BLOG MANAGEMENT
+// ========================================
+
+router.put("/:id/approve", protect, adminOnly, approvePost);
+
+router.put("/:id/reject", protect, adminOnly, rejectPost);
+
 router.put("/:id", protect, updatePost);
 
-// Delete an existing blog.
 router.delete("/:id", protect, deletePost);
-
 
 // ========================================
 // SINGLE BLOG ROUTE
-// Keep this route LAST.
+// KEEP LAST
 // ========================================
 
-// Get one approved blog using its slug.
-router.get("/:slug", getPostBySlug);
+router.get("/:slug", optionalProtect, getPostBySlug);
 
-
-// Export router.
 module.exports = router;
